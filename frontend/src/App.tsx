@@ -12,6 +12,7 @@ import MapEditorPage from './pages/MapEditorPage'
 import DriveIntegration from './pages/DriveIntegration'
 import KnowledgeHub from './pages/KnowledgeHub'
 import ExpertMode from './pages/ExpertMode'
+import OptimizationLab from './pages/OptimizationLab'
 import AICopilot from './components/AICopilot'
 import { AIProvider } from './contexts/AIContext'
 
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="/drive" element={<DriveIntegration />} />
           <Route path="/hub" element={<KnowledgeHub />} />
           <Route path="/expert" element={<ExpertMode />} />
+          <Route path="/optimization" element={<OptimizationLab />} />
         </Route>
       </Routes>
       <AICopilot />
