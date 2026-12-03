@@ -31,6 +31,7 @@ TESTS = [
     ("Estimaciones y probabilidad", "test_estimation.py"),
     ("RE de protocolo del bus", "test_protocol_re.py"),
     ("Framework de protocolos", "test_protocols.py"),
+    ("Gestor Bluetooth (simulacion)", "test_bluetooth.py"),
 ]
 
 
