@@ -3,6 +3,7 @@
 
 # OBD-II / CAN
 obd>=0.7.2
+odxtools>=11.0        # decodificacion ODX (OdxDecoder)
 python-can>=4.3.0
 udsoncan>=1.21
 
