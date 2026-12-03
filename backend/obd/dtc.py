@@ -420,6 +420,19 @@ def lookup_dtc(code: str) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Write barrier
+# ---------------------------------------------------------------------------
+
+#: Exact phrase a human must supply to authorise clearing codes.
+#: Deliberately not a boolean: an automated caller should not be able to
+#: satisfy it by passing ``True`` somewhere in a retry loop.
+CLEAR_CONFIRMATION = "BORRAR CODIGOS"
+
+#: Minimum battery voltage required before writing anything to a module.
+MIN_VOLTAGE_TO_CLEAR = 12.0
+
+
+# ---------------------------------------------------------------------------
 # DTC Reader
 # ---------------------------------------------------------------------------
 
@@ -532,17 +545,57 @@ class DTCReader:
 
         return frame if frame else None
 
-    async def clear_dtcs(self) -> bool:
+    async def clear_dtcs(
+        self,
+        confirmation: str = "",
+        min_voltage: float = MIN_VOLTAGE_TO_CLEAR,
+    ) -> bool:
         """
         Mode 04 - clear all stored DTCs and reset MIL.
 
-        Returns ``True`` on success.
+        This is the only write operation in the OBD layer and it is gated on
+        purpose.  Two barriers must be passed:
+
+        1. ``confirmation`` must equal :data:`CLEAR_CONFIRMATION` exactly.
+           An automated caller -- an AI agent, a cron job, a retry loop --
+           must not be able to satisfy it by accident.  It has to come from
+           a human who was told what is about to be lost.
+        2. Battery voltage must be at or above ``min_voltage``.  Writing to
+           a module while the supply is collapsing is how modules get
+           corrupted.
+
+        What clearing actually costs:
+          * Stored codes and freeze frames are gone.  They are the evidence
+            of the fault.
+          * Readiness monitors reset, so the vehicle fails emissions
+            inspection until the drive cycles are completed again.
+          * Nothing is repaired.  If the fault is still present, the code
+            comes back.
+
+        Returns ``True`` only if the codes were actually cleared.
         """
+        if confirmation != CLEAR_CONFIRMATION:
+            logger.warning(
+                "clear_dtcs blocked: missing human confirmation (expected %r)",
+                CLEAR_CONFIRMATION,
+            )
+            return False
+
+        voltage = await self._mgr._read_voltage()
+        if voltage is None or voltage < min_voltage:
+            logger.warning(
+                "clear_dtcs blocked: voltage %s below minimum %.1f V",
+                voltage, min_voltage,
+            )
+            return False
+
         try:
             cmd = obd.commands.CLEAR_DTC
             resp = await self._mgr.query(cmd)
             if resp is not None:
-                logger.info("DTCs cleared successfully")
+                logger.info(
+                    "DTCs cleared at %.1f V - readiness monitors reset", voltage
+                )
                 return True
         except Exception as exc:
             logger.error("Failed to clear DTCs: %s", exc)

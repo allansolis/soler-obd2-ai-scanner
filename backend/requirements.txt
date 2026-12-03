@@ -6,6 +6,9 @@ obd>=0.7.2
 python-can>=4.3.0
 udsoncan>=1.21
 
+# Servidor MCP (mcp_server.py)
+mcp>=1.2.0
+
 # Web framework
 fastapi>=0.111.0
 uvicorn[standard]>=0.29.0
