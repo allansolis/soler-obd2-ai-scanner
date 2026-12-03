@@ -112,6 +112,13 @@ class ELM327Transport:
         self._pending: Optional[bytes] = None
         self._lock = asyncio.Lock()
 
+        #: ID que realmente contesto la ultima peticion.  En Mercedes no
+        #: siempre es peticion + 8: en el bus de carroceria la convencion es
+        #: peticion + 0x60 (EZS 0x760 -> 0x7C0).  Por eso se mide en vez de
+        #: suponerse.
+        self.last_response_id: Optional[int] = None
+        self._promiscuous = False
+
     # -- interfaz que esperan los drivers ------------------------------------
 
     async def open(self) -> None:
@@ -139,7 +146,7 @@ class ELM327Transport:
         if not self.is_open:
             raise RuntimeError("Transporte ELM327 cerrado")
         raw = await self._write_read(data.hex(" ").upper())
-        self._pending = self._parse(raw)
+        self._pending, self.last_response_id = self._parse_with_id(raw)
 
     async def recv(self, timeout: float) -> bytes:
         """Entrega la respuesta capturada por el ultimo ``send``."""
@@ -155,13 +162,28 @@ class ELM327Transport:
 
     # -- control del adaptador -----------------------------------------------
 
+    async def set_receive_all(self, enabled: bool = True) -> None:
+        """
+        Acepta respuestas de cualquier direccion, no solo la esperada.
+
+        Imprescindible para sondear: si se filtra por peticion + 8 y el
+        modulo contesta en peticion + 0x60, como hacen los modulos de
+        carroceria de Mercedes, el sondeo no oye nada y reporta que no hay
+        nadie.  Con la mascara en cero pasa todo y se aprende la direccion
+        real de la respuesta.
+        """
+        await self.at("ATCM000" if enabled else "ATCM7FF")
+        self._promiscuous = enabled
+        self._configured_tx = None  # forzar reconfiguracion al volver
+
     async def set_ids(self, tx_id: int, rx_id: Optional[int] = None) -> None:
         """Apunta el transporte a otro modulo."""
         rx_id = rx_id if rx_id is not None else tx_id + 8
         if self._configured_tx == tx_id:
             return
         await self.at(f"ATSH{tx_id:03X}")
-        await self.at(f"ATCRA{rx_id:03X}")
+        if not self._promiscuous:
+            await self.at(f"ATCRA{rx_id:03X}")
         # Cabecera de control de flujo: necesaria para multiframe de salida
         await self.at(f"ATFCSH{tx_id:03X}")
         await self.at("ATFCSD300000")
@@ -234,28 +256,40 @@ class ELM327Transport:
 
     # -- parseo ---------------------------------------------------------------
 
-    @staticmethod
-    def _parse(raw: str) -> bytes:
+    @classmethod
+    def _parse(cls, raw: str) -> bytes:
         """Texto crudo del ELM327 -> payload UDS limpio."""
+        return cls._parse_with_id(raw)[0]
+
+    @staticmethod
+    def _parse_with_id(raw: str) -> tuple[bytes, Optional[int]]:
+        """
+        Igual que ``_parse`` pero devuelve tambien quien contesto.
+
+        Saber la direccion real de la respuesta es lo que permite descubrir
+        la convencion del vehiculo en vez de asumirla.
+        """
         lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
         meaningful = [ln for ln in lines if not ln.upper().startswith("SEARCHING")]
 
         for line in meaningful:
             upper = line.upper()
             if any(upper == tok or upper.startswith(tok) for tok in _ERROR_TOKENS):
-                return b""
+                return b"", None
 
+        response_id: Optional[int] = None
         frames: list[bytes] = []
         for line in meaningful:
             tokens = line.split()
             if tokens and re.fullmatch(r"[0-9A-Fa-f]{3}", tokens[0]):
-                tokens = tokens[1:]  # con ATH1 el primer token es el ID
+                response_id = int(tokens[0], 16)  # con ATH1 el ID va primero
+                tokens = tokens[1:]
             frame = bytes(
                 int(t, 16) for t in tokens if re.fullmatch(r"[0-9A-Fa-f]{2}", t)
             )
             if frame:
                 frames.append(frame)
-        return strip_isotp(frames)
+        return strip_isotp(frames), response_id
 
 
 def strip_isotp(frames: list[bytes]) -> bytes:

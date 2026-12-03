@@ -47,8 +47,8 @@ from backend.obd.elm327_transport import (
     UnsafeOperation,
 )
 from backend.obd.mb_modules import (
-    CANDIDATE_REQUEST_IDS,
     DISCOVERY_RANGE,
+    SMART_CANDIDATES,
     STANDARD_DIDS,
     describe_module,
 )
@@ -85,8 +85,17 @@ class ModuleProfile:
     first_response_hex: str = ""
     elapsed_ms: float = 0.0
 
+    @property
+    def response_offset(self) -> Optional[int]:
+        """Diferencia entre respuesta y peticion: 0x08 estandar, 0x60 Mercedes."""
+        if self.response_id is None:
+            return None
+        return self.response_id - self.request_id
+
     def to_dict(self) -> dict:
         data = asdict(self)
+        offset = self.response_offset
+        data["response_offset"] = f"0x{offset:02X}" if offset is not None else None
         data["request_id"] = f"0x{self.request_id:03X}"
         data["response_id"] = (
             f"0x{self.response_id:03X}" if self.response_id is not None else None
@@ -142,7 +151,11 @@ class MercedesModuleScanner:
         """
         await self.transport.assert_safe_voltage()
 
-        candidates = candidates or CANDIDATE_REQUEST_IDS
+        # Sin esto, un modulo que responde en peticion + 0x60 (la convencion
+        # de carroceria de Mercedes) quedaria invisible tras el filtro.
+        await self.transport.set_receive_all(True)
+
+        candidates = candidates or SMART_CANDIDATES
         found: list[ModuleProfile] = []
         consecutive_errors = 0
         self._started = time.monotonic()
@@ -178,6 +191,7 @@ class MercedesModuleScanner:
 
             await asyncio.sleep(self.probe_delay)
 
+        await self.transport.set_receive_all(False)
         return found
 
     # -- interno -------------------------------------------------------------
@@ -193,13 +207,14 @@ class MercedesModuleScanner:
 
         profile = ModuleProfile(
             request_id=request_id,
-            response_id=self.transport.rx_id,
+            response_id=self.transport.last_response_id,
             label_guess=describe_module(request_id),
             elapsed_ms=round(elapsed, 1),
         )
 
         if response:
             profile.answered_tester_present = True
+            profile.response_id = self.transport.last_response_id
             profile.first_response_hex = response.hex(" ").upper()
             if _is_negative(response):
                 profile.negative_responses += 1
@@ -211,6 +226,7 @@ class MercedesModuleScanner:
         response = await self.transport.recv(1.0)
         if response:
             profile.answered_session = True
+            profile.response_id = self.transport.last_response_id
             profile.first_response_hex = response.hex(" ").upper()
             if _is_negative(response):
                 profile.negative_responses += 1
