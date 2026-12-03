@@ -36,11 +36,8 @@ from backend.config import settings
 from backend.ecu_drivers.uds_driver import UDSConfig, UDSDriver
 from backend.obd.connection import OBDConnectionManager
 from backend.obd.dtc import CLEAR_CONFIRMATION, MIN_VOLTAGE_TO_CLEAR, DTCReader
-from backend.obd.elm327_transport import (
-    ELM327Transport,
-    UnsafeOperation,
-    discover_modules,
-)
+from backend.obd.discovery import MercedesModuleScanner
+from backend.obd.elm327_transport import ELM327Transport, UnsafeOperation
 from backend.obd.sensors import SensorPriority, SensorReader
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -309,13 +306,17 @@ async def mb_discover_modules(scan_full_range: bool = False, port: Optional[str]
         from backend.obd.mb_modules import DISCOVERY_RANGE
         candidates = DISCOVERY_RANGE
 
-    modules = await discover_modules(transport, candidates)
+    scanner = MercedesModuleScanner(transport)
+    profiles = await scanner.scan(candidates)
     return {
-        "modules_found": len(modules),
-        "modules": modules,
+        "modules_found": len(profiles),
+        "modules": [p.to_dict() for p in profiles],
+        "registry_snippet": MercedesModuleScanner.to_python_registry(profiles),
         "note": (
-            "Una respuesta negativa tambien cuenta como modulo vivo: significa "
-            "que algo contesto en esa direccion."
+            "Una respuesta negativa tambien cuenta como modulo vivo: algo "
+            "contesto en esa direccion. Revisar el snippet antes de pegarlo "
+            "en mb_modules.py: que un modulo conteste dice que existe, no "
+            "cual es."
         ),
     }
 
