@@ -458,5 +458,119 @@ async def clear_dtcs(confirmation: str = "") -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Herramientas de la parte de optimizacion y mantenimiento
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+async def analyze_telemetry(signals: dict, sample_rate: float = 1.0) -> dict:
+    """
+    Detecta anomalias en telemetria de sensores: deriva sostenida, saltos,
+    oscilaciones y un sensor desacoplado del resto.
+
+    Args:
+        signals: {nombre: [valores...]} de cada sensor.
+        sample_rate: muestras por segundo (para el analisis espectral).
+    """
+    from backend.optimization.anomaly import TelemetryAnalyzer
+    an = TelemetryAnalyzer(sample_rate=sample_rate)
+    for name, series in signals.items():
+        an.add(name, series)
+    return an.analyze().to_dict()
+
+
+@mcp.tool()
+async def seed_key_catalog() -> dict:
+    """
+    Algoritmos seed-key que la herramienta tiene catalogados (procedencia,
+    niveles, uso legitimo). Las tablas no vienen embebidas: se cargan para
+    el caso de reemplazo de cluster.
+    """
+    from backend.obd.security_access import catalog
+    return {"algorithms": catalog()}
+
+
+@mcp.tool()
+async def ecu_backup_create(
+    request_id: str, start: str, length: int, port: Optional[str] = None
+) -> dict:
+    """
+    Crea un punto de restauracion del modulo ANTES de cualquier escritura:
+    lee su memoria por UDS 0x23 y la guarda con su hash.
+
+    Args:
+        request_id: direccion CAN del modulo en hex, p.ej. "0x7E0".
+        start: direccion de inicio en hex, p.ej. "0x0000".
+        length: cuantos bytes leer.
+    """
+    from backend.obd.ecu_backup import EcuBackupManager, BackupError
+    try:
+        transport = await state.ensure_transport(port)
+        mgr = _backup_manager(transport)
+        bak = await mgr.create_backup(
+            int(request_id, 16), int(start, 16), length)
+        return {"created": True, **bak.metadata()}
+    except (BackupError, UnsafeOperation) as exc:
+        return {"created": False, "reason": str(exc)}
+
+
+@mcp.tool()
+async def ecu_reset(
+    request_id: str, confirmation: str = "", port: Optional[str] = None
+) -> dict:
+    """
+    Reinicia un modulo (UDS 0x11). No borra datos. Exige backup previo,
+    voltaje minimo y la confirmacion exacta 'REINICIAR MODULO CONFIRMADO'.
+    """
+    from backend.obd.ecu_backup import EcuBackupManager
+    from backend.obd.reset_manager import ResetManager, ResetError
+    try:
+        transport = await state.ensure_transport(port)
+        rm = ResetManager(transport, _backup_manager(transport))
+        ok = await rm.ecu_reset(int(request_id, 16), confirmation=confirmation)
+        return {"reset": ok}
+    except (ResetError, UnsafeOperation) as exc:
+        return {"reset": False, "reason": str(exc)}
+
+
+@mcp.tool()
+async def estimate_outcome(
+    metric: str, params: list, uncertainty: list, higher_is_better: bool = True
+) -> dict:
+    """
+    Estima el resultado de unos parametros con incertidumbre: distribucion,
+    riesgo de cola (VaR/CVaR) y conviccion medida. Se niega a inventar
+    conviccion donde no la hay.
+
+    Args:
+        metric: nombre de lo que se estima (p.ej. "par", "egt").
+        params: valores centrales de los parametros.
+        uncertainty: +/- de cada parametro.
+    """
+    import numpy as np
+    from backend.optimization.estimation import EstimationEngine
+    # modelo lineal simple por defecto: suma ponderada. El llamador real
+    # pasaria su propio modelo; aqui se expone la mecanica.
+    p = np.asarray(params, dtype=float)
+
+    def model(x):
+        return float(np.sum(x))
+
+    eng = EstimationEngine()
+    est = eng.estimate(metric, model, p, np.asarray(uncertainty, dtype=float),
+                       higher_is_better=higher_is_better)
+    return est.to_dict()
+
+
+def _backup_manager(transport):
+    """Un unico EcuBackupManager por sesion, reutilizado entre herramientas."""
+    if not hasattr(state, "_backups") or state._backups is None:
+        from backend.obd.ecu_backup import EcuBackupManager
+        state._backups = EcuBackupManager(transport)
+    else:
+        state._backups.transport = transport
+    return state._backups
+
+
 if __name__ == "__main__":
     mcp.run()
