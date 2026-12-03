@@ -30,6 +30,7 @@ TESTS = [
     ("Diseno inverso", "test_inverse_design.py"),
     ("Estimaciones y probabilidad", "test_estimation.py"),
     ("RE de protocolo del bus", "test_protocol_re.py"),
+    ("Framework de protocolos", "test_protocols.py"),
 ]
 
 
