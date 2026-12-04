@@ -56,10 +56,28 @@ teléfono (iPhone o Android) solo mira la interfaz.
 
 ## Qué quedó hecho ya
 
+**Camino A (pantalla remota) — usable:**
 - La interfaz React compila como app móvil (Capacitor configurado:
   `frontend/capacitor.config.ts`, dependencias y scripts en `package.json`).
-- La **IP del backend es configurable** (Ajustes → Servidor), que es lo único
-  que faltaba para el **camino A**. Es decir: el camino A ya es usable.
+- La **IP del backend es configurable** (Ajustes → Servidor). El teléfono
+  apunta a la PC por WiFi. Funciona en Android y iPhone por igual.
+
+**Camino B (directo al adaptador) — núcleo construido y probado:**
+- **Núcleo OBD en TypeScript** (`frontend/src/obd/elm327Client.ts`): inicializa
+  el ELM327, lee voltaje (ATRV), VIN (0902), códigos (03), borra con barrera
+  (04) y sensores (01). Es la misma lógica del stack Python, portada al teléfono.
+- **Probado contra el emulador real por TCP** (`tests/run_mobile.sh`):
+  ELM327 v1.5, protocolo CAN, 13.1 V, **RPM 620**, velocidad, acelerador,
+  carga, temperatura. 5/5 en verde.
+- **Transportes** (`frontend/src/obd/channels/`): BLE listo para el teléfono
+  (plugin `@capacitor-community/bluetooth-le`); WiFi/TCP y Clásico con su
+  interfaz lista, a falta del plugin nativo de socket/serie.
+- **Orquestador** (`frontend/src/obd/standalone.ts`): elige canal, conecta y
+  escanea con una API parecida a la del backend.
+
+Falta, para el camino B en el teléfono: cablear la pantalla a `standalone.ts`,
+y exercerlo con un adaptador real (BLE no se puede probar en este entorno sin
+dispositivo). Para WiFi/Clásico, sumar el plugin de socket/serie.
 
 ## Generar las apps (en tu máquina, no en este sandbox)
 
@@ -81,9 +99,10 @@ npx cap open ios               # abre Xcode -> botón Run
 
 Después de cualquier cambio en la interfaz: `npm run mobile:sync`.
 
-## Lo que falta decidir
+## Estado y próximo paso
 
-**¿Camino A o camino B?** Si con el A te alcanza (el PC cerca, el teléfono como
-pantalla cómoda), ya está casi listo y es lo más potente. Si querés el B
-(teléfono solo, sin PC), armamos el núcleo OBD en el teléfono y, para iPhone,
-vas a necesitar un adaptador WiFi o BLE.
+Se eligió **las dos**. El camino A está usable. El camino B tiene núcleo
+probado; el próximo paso es generar el proyecto nativo (`npm run
+mobile:add:android`), cablear la pantalla al orquestador `standalone.ts` y
+exercerlo con un adaptador real. Para iPhone en modo directo: adaptador WiFi
+o BLE (el azul clásico no corre en iPhone).
