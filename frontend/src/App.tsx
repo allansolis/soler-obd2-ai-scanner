@@ -8,6 +8,7 @@ import AIChat from './pages/AIChat'
 import History from './pages/History'
 import Settings from './pages/Settings'
 import VehicleSelect from './pages/VehicleSelect'
+import Connect from './pages/Connect'
 import MapEditorPage from './pages/MapEditorPage'
 import DriveIntegration from './pages/DriveIntegration'
 import KnowledgeHub from './pages/KnowledgeHub'
@@ -34,6 +35,7 @@ export default function App() {
               />
             }
           />
+          <Route path="/connect" element={<Connect />} />
           <Route path="/vehicle" element={<VehicleSelect />} />
           <Route path="/dtc" element={<Diagnostics />} />
           <Route path="/tuning" element={<Tuning />} />

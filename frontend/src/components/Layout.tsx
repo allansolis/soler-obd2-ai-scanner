@@ -14,6 +14,7 @@ import {
   HardDrive,
   Database,
   Brain,
+  Bluetooth,
 } from 'lucide-react'
 
 interface LayoutProps {
@@ -22,6 +23,7 @@ interface LayoutProps {
 
 const navItems = [
   { to: '/', icon: Gauge, label: 'Dashboard' },
+  { to: '/connect', icon: Bluetooth, label: 'Conectar' },
   { to: '/vehicle', icon: Car, label: 'Vehiculo' },
   { to: '/dtc', icon: AlertTriangle, label: 'Diagnostics' },
   { to: '/tuning', icon: Cpu, label: 'ECU Maps' },
