@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Usb, Bluetooth, Wifi, Monitor, Save } from 'lucide-react'
+import { Usb, Bluetooth, Wifi, Monitor, Save, Server } from 'lucide-react'
+import { apiBase, setApiBase } from '../lib/apiBase'
 
 type ConnectionType = 'usb' | 'bluetooth' | 'wifi' | 'simulator'
 
@@ -16,9 +17,11 @@ export default function Settings() {
   const [baudRate, setBaudRate] = useState('38400')
   const [units, setUnits] = useState<'metric' | 'imperial'>('metric')
   const [samplingRate, setSamplingRate] = useState(5)
+  const [backend, setBackend] = useState(apiBase())
   const [saved, setSaved] = useState(false)
 
   const handleSave = () => {
+    setApiBase(backend)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -41,6 +44,26 @@ export default function Settings() {
           <Save className="w-4 h-4" />
           {saved ? 'Saved!' : 'Save Settings'}
         </button>
+      </div>
+
+      {/* Backend / Servidor (clave para el telefono) */}
+      <div className="bg-obd-surface border border-obd-border rounded-xl p-5">
+        <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-2">
+          <Server className="w-4 h-4" /> Servidor (backend)
+        </h2>
+        <p className="text-xs text-slate-500 mb-4">
+          En la PC dejalo en <span className="font-mono">http://localhost:8000</span>. Desde el
+          telefono, poné la IP de la PC en la red WiFi, p.ej.{' '}
+          <span className="font-mono">http://192.168.0.20:8000</span> (la PC debe estar corriendo
+          el backend y en la misma red).
+        </p>
+        <input
+          type="text"
+          value={backend}
+          onChange={(e) => setBackend(e.target.value)}
+          placeholder="http://192.168.0.20:8000"
+          className="w-full bg-obd-bg border border-obd-border rounded-xl px-4 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-obd-accent/50 transition-all"
+        />
       </div>
 
       {/* Connection Type */}

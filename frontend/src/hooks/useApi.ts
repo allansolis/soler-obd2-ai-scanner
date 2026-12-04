@@ -1,6 +1,5 @@
 import { useState, useCallback } from 'react'
-
-const BASE_URL = 'http://localhost:8000'
+import { apiBase } from '../lib/apiBase'
 
 interface ApiState<T> {
   data: T | null
@@ -9,7 +8,7 @@ interface ApiState<T> {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const url = `${BASE_URL}${path}`
+  const url = `${apiBase()}${path}`
   const res = await fetch(url, {
     headers: {
       'Content-Type': 'application/json',
