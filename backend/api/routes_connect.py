@@ -101,6 +101,12 @@ class PairRequest(BaseModel):
     pin: str = "1234"
 
 
+class OpenPortRequest(BaseModel):
+    """Conectar a un puerto ya existente (adaptador emparejado por el sistema)."""
+    port: str                    # p.ej. "COM5", "/dev/rfcomm0", "/dev/ttyUSB0"
+    mode: str = "real"           # "real" | "simulacion"
+
+
 class ConnectState(BaseModel):
     connected: bool
     mode: Optional[str] = None
@@ -219,6 +225,47 @@ async def bluetooth_pair(req: PairRequest) -> ConnectState:
     _session.mode = req.mode
     logger.info("Conexion lista: %s en %s (modo %s)", req.address, port, req.mode)
     return await _current_state(note=f"emparejado {req.address}")
+
+
+@router.post("/open-port", response_model=ConnectState)
+async def open_port(req: OpenPortRequest) -> ConnectState:
+    """
+    Conecta a un adaptador ya emparejado, por su puerto. Es el camino para
+    Windows/Mac (se empareja desde el sistema y aparece un COM / puerto serie)
+    o cuando ya sabes el puerto (p.ej. /dev/rfcomm0, /dev/ttyUSB0). No usa
+    BlueZ, asi que funciona en cualquier sistema.
+    """
+    if _session.connected:
+        raise HTTPException(status_code=409,
+                            detail="ya hay una conexion activa; /disconnect primero")
+
+    # en simulacion, el "puerto" lo provee el emulador vendorizado
+    bt = None
+    port = req.port
+    if _mode(req.mode) is BtMode.SIMULATION:
+        bt = BluetoothManager(mode=BtMode.SIMULATION)
+        port = await bt.connect("sim")
+
+    mgr = OBDConnectionManager()
+    try:
+        await mgr.connect(port)
+    except Exception as exc:
+        if bt is not None:
+            await bt.release()
+        raise HTTPException(status_code=502,
+                            detail=f"no se pudo abrir OBD en {port}: {exc}")
+    if not mgr.is_connected:
+        if bt is not None:
+            await bt.release()
+        raise HTTPException(status_code=502,
+                            detail=f"{port} sin respuesta OBD (adaptador/puerto correcto? carro en contacto?)")
+
+    _session.bt = bt
+    _session.mgr = mgr
+    _session.port = port
+    _session.mode = req.mode
+    logger.info("Conexion por puerto: %s (modo %s)", port, req.mode)
+    return await _current_state(note=f"abierto {port}")
 
 
 @router.post("/scan")

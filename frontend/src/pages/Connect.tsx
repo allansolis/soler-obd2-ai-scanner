@@ -50,6 +50,7 @@ export default function Connect() {
   const [state, setState] = useState<ConnectState | null>(null)
   const [scan, setScan] = useState<FullScan | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [port, setPort] = useState('/dev/rfcomm0')
   const busy = ['scanning', 'pairing', 'diagnosing'].includes(phase)
 
   async function doScan() {
@@ -75,6 +76,20 @@ export default function Connect() {
       setPhase('connected')
     } catch (e) {
       setError(msg(e)); setPhase('found')
+    }
+  }
+
+  async function doOpenPort() {
+    setError(null); setPhase('pairing')
+    try {
+      const st = await apiFetch<ConnectState>('/api/connect/open-port', {
+        method: 'POST',
+        body: JSON.stringify({ port, mode }),
+      })
+      setState(st)
+      setPhase('connected')
+    } catch (e) {
+      setError(msg(e)); setPhase('idle')
     }
   }
 
@@ -152,6 +167,32 @@ export default function Connect() {
             ? <><Loader2 className="w-5 h-5 animate-spin" /> Buscando adaptadores…</>
             : <><Search className="w-5 h-5" /> Buscar adaptador por Bluetooth</>}
         </button>
+      )}
+
+      {/* Alternativa: conectar por puerto (Windows/Mac o ya emparejado) */}
+      {(phase === 'idle' || phase === 'scanning' || phase === 'found') && (
+        <div className="mb-5 bg-obd-surface border border-obd-border rounded-xl p-4">
+          <div className="text-xs text-slate-400 mb-2">
+            ¿Windows/Mac, o el adaptador ya emparejado? Conectá por puerto:
+            <span className="text-slate-500"> COM5 (Windows) · /dev/rfcomm0 (Linux BT) · /dev/ttyUSB0 (USB)</span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={port}
+              onChange={e => setPort(e.target.value)}
+              placeholder="/dev/rfcomm0"
+              className="flex-1 bg-obd-bg border border-obd-border rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-obd-accent/50"
+            />
+            <button
+              onClick={doOpenPort}
+              disabled={busy || !port.trim()}
+              className="px-4 py-2 bg-obd-surface border border-obd-accent/40 hover:border-obd-accent text-obd-accent rounded-lg text-sm font-medium disabled:opacity-40 flex items-center gap-2"
+            >
+              <Plug className="w-4 h-4" /> Conectar
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Paso 2: dispositivos encontrados */}
