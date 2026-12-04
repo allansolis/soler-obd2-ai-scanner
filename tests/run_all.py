@@ -32,6 +32,7 @@ TESTS = [
     ("RE de protocolo del bus", "test_protocol_re.py"),
     ("Framework de protocolos", "test_protocols.py"),
     ("Gestor Bluetooth (simulacion)", "test_bluetooth.py"),
+    ("API conexion end-to-end", "test_api_connect.py"),
 ]
 
 

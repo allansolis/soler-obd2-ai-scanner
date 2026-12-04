@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api.routes import router as api_router, set_emulator
+from backend.api.routes_connect import router as connect_router
 from backend.api.routes_ai import router as ai_router
 from backend.api.routes_drive import router as drive_router
 from backend.api.routes_hub import router as hub_router
@@ -116,6 +117,7 @@ def create_app() -> FastAPI:
 
     # -- API routes --
     app.include_router(api_router)
+    app.include_router(connect_router)
     app.include_router(ai_router)
     app.include_router(drive_router)
     app.include_router(hub_router)

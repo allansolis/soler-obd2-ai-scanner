@@ -1,0 +1,275 @@
+"""
+SOLER OBD2 AI Scanner - API de conexion real (Bluetooth + stack OBD)
+
+Que resuelve
+------------
+El router viejo (routes.py) habla con un emulador interno y nunca toca el
+stack real ni el Bluetooth. Esto expone, para la interfaz, la cadena que
+pidio el usuario -- "la PC lo busca y conecta por Bluetooth, todo desde la
+interfaz" -- usando el MISMO stack que soler_scan.py:
+
+    GET  /api/connect/bluetooth/scan?mode=simulacion   -> lista dispositivos
+    POST /api/connect/bluetooth/pair    {address,mode}  -> empareja + abre OBD
+    POST /api/connect/scan                              -> DTCs + sensores
+    POST /api/connect/disconnect                        -> cierra y suelta
+    GET  /api/connect/state                             -> estado actual
+
+Modo
+----
+  * simulacion -> BluetoothManager levanta el emulador ELM327 vendorizado
+                  sobre un pty; toda la cadena corre sin radio ni carro.
+  * real       -> BlueZ de verdad (solo Linux con radio). La interfaz elige.
+
+El estado vive en un unico objeto de sesion: un gestor Bluetooth y un
+OBDConnectionManager. Es de una conexion a la vez (un carro, un usuario),
+que es el caso real de esta herramienta.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from backend.obd.bluetooth_manager import BluetoothManager, BtMode, BluetoothError
+from backend.obd.connection import OBDConnectionManager
+from backend.obd.dtc import DTCReader, CLEAR_CONFIRMATION
+from backend.obd.sensors import SensorPriority, SensorReader
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/connect")
+
+
+# ---------------------------------------------------------------------------
+# Estado de sesion (una conexion a la vez)
+# ---------------------------------------------------------------------------
+
+class _Session:
+    def __init__(self) -> None:
+        self.bt: Optional[BluetoothManager] = None
+        self.mgr: Optional[OBDConnectionManager] = None
+        self.port: Optional[str] = None
+        self.mode: Optional[str] = None
+
+    @property
+    def connected(self) -> bool:
+        return self.mgr is not None and self.mgr.is_connected
+
+    async def tear_down(self) -> None:
+        if self.mgr is not None:
+            try:
+                await self.mgr.disconnect()
+            except Exception:
+                pass
+        if self.bt is not None:
+            try:
+                await self.bt.release()
+            except Exception:
+                pass
+        self.mgr = None
+        self.bt = None
+        self.port = None
+        self.mode = None
+
+
+_session = _Session()
+
+
+# ---------------------------------------------------------------------------
+# Modelos
+# ---------------------------------------------------------------------------
+
+class BtDeviceModel(BaseModel):
+    address: str
+    name: str = ""
+    is_elm327: bool = False
+    rssi: Optional[int] = None
+
+
+class ScanDevicesResponse(BaseModel):
+    mode: str
+    devices: list[BtDeviceModel]
+    count: int
+
+
+class PairRequest(BaseModel):
+    address: str
+    mode: str = "simulacion"     # "simulacion" | "real"
+    pin: str = "1234"
+
+
+class ConnectState(BaseModel):
+    connected: bool
+    mode: Optional[str] = None
+    port: Optional[str] = None
+    protocol: Optional[str] = None
+    voltage: Optional[float] = None
+    vin: Optional[str] = None
+    note: Optional[str] = None
+
+
+class ClearRequest(BaseModel):
+    confirmation: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _mode(value: str) -> BtMode:
+    try:
+        return BtMode(value)
+    except ValueError:
+        raise HTTPException(status_code=422,
+                            detail=f"modo invalido: {value!r} (usa 'real' o 'simulacion')")
+
+
+def _require_connected() -> OBDConnectionManager:
+    if not _session.connected or _session.mgr is None:
+        raise HTTPException(status_code=409,
+                            detail="no hay conexion; primero /api/connect/bluetooth/pair")
+    return _session.mgr
+
+
+async def _current_state(note: Optional[str] = None) -> ConnectState:
+    if not _session.connected or _session.mgr is None:
+        return ConnectState(connected=False, mode=_session.mode, note=note)
+    mgr = _session.mgr
+    voltage = None
+    vin = None
+    try:
+        voltage = await mgr._read_voltage()
+    except Exception:
+        pass
+    try:
+        vin = await mgr.read_vin()
+    except Exception:
+        pass
+    status = mgr.status if hasattr(mgr, "status") else None
+    protocol = getattr(status, "protocol", None)
+    return ConnectState(
+        connected=True, mode=_session.mode, port=_session.port,
+        protocol=protocol, voltage=voltage, vin=vin, note=note)
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/state", response_model=ConnectState)
+async def state() -> ConnectState:
+    """Estado actual de la conexion."""
+    return await _current_state()
+
+
+@router.get("/bluetooth/scan", response_model=ScanDevicesResponse)
+async def bluetooth_scan(
+    mode: str = Query("simulacion", description="'real' o 'simulacion'"),
+    seconds: int = Query(8, ge=1, le=30),
+) -> ScanDevicesResponse:
+    """La PC busca adaptadores Bluetooth y marca cual parece ELM327."""
+    bt = BluetoothManager(mode=_mode(mode))
+    try:
+        devices = await bt.scan(seconds=seconds)
+    except BluetoothError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return ScanDevicesResponse(
+        mode=mode,
+        devices=[BtDeviceModel(**d.to_dict()) for d in devices],
+        count=len(devices),
+    )
+
+
+@router.post("/bluetooth/pair", response_model=ConnectState)
+async def bluetooth_pair(req: PairRequest) -> ConnectState:
+    """
+    Empareja/bindea el adaptador y abre la conexion OBD real sobre ese puerto.
+    Deja la sesion lista para /api/connect/scan.
+    """
+    if _session.connected:
+        raise HTTPException(status_code=409,
+                            detail="ya hay una conexion activa; /disconnect primero")
+
+    bt = BluetoothManager(mode=_mode(req.mode))
+    try:
+        port = await bt.connect(req.address, pin=req.pin)
+    except BluetoothError as exc:
+        await bt.release()
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    mgr = OBDConnectionManager()
+    try:
+        await mgr.connect(port)
+    except Exception as exc:
+        await bt.release()
+        raise HTTPException(status_code=502,
+                            detail=f"adaptador bindeado en {port} pero OBD no conecto: {exc}")
+
+    if not mgr.is_connected:
+        await bt.release()
+        raise HTTPException(status_code=502,
+                            detail=f"adaptador en {port} sin respuesta OBD (carro sin contacto?)")
+
+    _session.bt = bt
+    _session.mgr = mgr
+    _session.port = port
+    _session.mode = req.mode
+    logger.info("Conexion lista: %s en %s (modo %s)", req.address, port, req.mode)
+    return await _current_state(note=f"emparejado {req.address}")
+
+
+@router.post("/scan")
+async def full_scan() -> dict:
+    """
+    Escaneo completo sobre la conexion abierta: voltaje, VIN, codigos de falla
+    (con descripcion y datos congelados) y una instantanea de sensores.
+    Mismo contenido que `soler_scan.py --json`.
+    """
+    mgr = _require_connected()
+    report: dict = {"connected": True, "port": _session.port, "mode": _session.mode}
+
+    try:
+        report["voltage"] = await mgr._read_voltage()
+    except Exception:
+        report["voltage"] = None
+    try:
+        report["vin"] = await mgr.read_vin()
+    except Exception:
+        report["vin"] = None
+
+    dtc_reader = DTCReader(mgr)
+    scan = await dtc_reader.full_scan()
+    report["dtcs"] = DTCReader.scan_result_to_dict(scan)
+
+    sensors = SensorReader(mgr)
+    snap = await sensors.read_group(SensorPriority.CRITICAL)
+    report["sensors"] = SensorReader.snapshot_to_dict(snap)
+    return report
+
+
+@router.post("/clear")
+async def clear_codes(req: ClearRequest) -> dict:
+    """
+    Borra los codigos. Exige la frase exacta; sin ella no borra. (El borrado
+    no arregla la causa: solo apaga el testigo si la falla ya no esta.)
+    """
+    mgr = _require_connected()
+    dtc_reader = DTCReader(mgr)
+    ok = await dtc_reader.clear_dtcs(
+        confirmation=req.confirmation if req.confirmation == CLEAR_CONFIRMATION else "")
+    return {
+        "cleared": ok,
+        "needed_confirmation": CLEAR_CONFIRMATION,
+        "note": ("codigos borrados" if ok else
+                 "no se borro: falta la confirmacion exacta o el voltaje esta bajo"),
+    }
+
+
+@router.post("/disconnect", response_model=ConnectState)
+async def disconnect() -> ConnectState:
+    """Cierra la conexion OBD y suelta el adaptador Bluetooth."""
+    await _session.tear_down()
+    return ConnectState(connected=False, note="desconectado")
