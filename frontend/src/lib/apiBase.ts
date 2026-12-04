@@ -15,7 +15,19 @@ export function apiBase(): string {
     const v = localStorage.getItem(KEY)
     if (v && v.trim()) return v.replace(/\/+$/, '')
   } catch {
-    /* localStorage no disponible: usar el default */
+    /* localStorage no disponible: seguir con el default */
+  }
+  // Por defecto, el mismo origen que sirve la interfaz. Con scan_server.py
+  // (interfaz + API en el mismo puerto) esto funciona igual en la PC y en el
+  // teléfono sin configurar nada. Excepción: el dev server de Vite (5173),
+  // donde la API vive aparte en :8000.
+  try {
+    const { origin, port } = window.location
+    if (origin && origin.startsWith('http') && port !== '5173') {
+      return origin.replace(/\/+$/, '')
+    }
+  } catch {
+    /* sin window (p.ej. Node): usar el default */
   }
   return DEFAULT
 }
