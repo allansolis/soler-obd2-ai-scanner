@@ -55,7 +55,7 @@ export function useWebSocket(url: string = `${wsBase()}/api/ws/sensors`) {
   const [isConnected, setIsConnected] = useState(false)
   const [reconnectCount, setReconnectCount] = useState(0)
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return
