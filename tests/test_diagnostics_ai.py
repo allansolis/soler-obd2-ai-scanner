@@ -45,6 +45,13 @@ print("5. Sin patron de causa raiz -> no inventa")
 rc2 = root_cause_analysis(["P0420"], voltage=12.6)
 check("no fuerza causa raiz donde no la hay", rc2 is None)
 
+print("5b. dedup: un codigo repetido (stored+pending) aparece una sola vez")
+check("rank sin duplicados", len(rank_dtcs(["P0420", "P0420", "U0155"])) == 2,
+      len(rank_dtcs(["P0420", "P0420", "U0155"])))
+rcd = root_cause_analysis(["U0155", "U0155", "P0562"], voltage=10.8)
+check("secundarios sin duplicados", rcd and rcd.secondary_codes == ["U0155"],
+      rcd and rcd.secondary_codes)
+
 print("6. summarize combina todo")
 s = summarize(["U0155", "U0101", "P0562"], voltage=10.8)
 check("resumen con causa raiz", s["root_cause"] is not None)

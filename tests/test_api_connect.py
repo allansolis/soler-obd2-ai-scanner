@@ -81,10 +81,19 @@ def main() -> int:
                     rep.get("sensors", {}).get("sensors", []) or [])
         print(f"     voltaje={rep.get('voltage')} sensores={nsens}")
 
-        print("5. Borrar sin la frase exacta -> NO debe borrar")
+        print("5. Borrar: razones distinguidas (bug de voltaje None)")
         r = client.post("/api/connect/clear", json={"confirmation": "porfa"})
         check("clear responde 200", r.status_code == 200)
-        check("NO borro sin confirmacion", r.json()["cleared"] is False)
+        check("NO borro sin confirmacion", r.json()["cleared"], False)
+        check("razon: sin_confirmacion", r.json().get("reason"), "sin_confirmacion")
+        # con la frase correcta pero voltaje no legible (emulador) -> no borra, razon clara
+        r = client.post("/api/connect/clear", json={"confirmation": "BORRAR CODIGOS"})
+        check("con frase pero voltaje no legible: NO borra", r.json()["cleared"], False)
+        check("razon: voltaje_no_legible", r.json().get("reason"), "voltaje_no_legible")
+        # con force: SI borra cuando el voltaje no se pudo leer
+        r = client.post("/api/connect/clear",
+                        json={"confirmation": "BORRAR CODIGOS", "force": True})
+        check("con force (voltaje no legible): SI borra", r.json()["cleared"], True)
 
         print("6. Desconectar")
         r = client.post("/api/connect/disconnect")

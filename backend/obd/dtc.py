@@ -549,6 +549,7 @@ class DTCReader:
         self,
         confirmation: str = "",
         min_voltage: float = MIN_VOLTAGE_TO_CLEAR,
+        allow_unknown_voltage: bool = False,
     ) -> bool:
         """
         Mode 04 - clear all stored DTCs and reset MIL.
@@ -582,9 +583,23 @@ class DTCReader:
             return False
 
         voltage = await self._mgr._read_voltage()
-        if voltage is None or voltage < min_voltage:
+        # Distinguir "voltaje bajo" (peligroso: bloquear siempre) de "no se pudo
+        # leer el voltaje" (None): muchos adaptadores clones no responden ATRV
+        # aunque la bateria este bien. Bloquear None por defecto (fail-safe),
+        # pero permitir que el humano lo saltee explicitamente. Un voltaje
+        # REALMENTE bajo nunca se saltea.
+        if voltage is None:
+            if not allow_unknown_voltage:
+                logger.warning(
+                    "clear_dtcs blocked: no se pudo leer el voltaje (adaptador?); "
+                    "requiere allow_unknown_voltage para forzar")
+                return False
             logger.warning(
-                "clear_dtcs blocked: voltage %s below minimum %.1f V",
+                "clear_dtcs: voltaje no legible, forzado por el humano "
+                "(allow_unknown_voltage)")
+        elif voltage < min_voltage:
+            logger.warning(
+                "clear_dtcs blocked: voltage %.1f below minimum %.1f V",
                 voltage, min_voltage,
             )
             return False

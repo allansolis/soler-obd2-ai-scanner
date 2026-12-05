@@ -69,10 +69,18 @@ def severity_of(code: str) -> str:
 
 
 def rank_dtcs(codes: list[str]) -> list[dict]:
-    """Ordena los codigos por gravedad (critico primero) con su descripcion."""
+    """Ordena los codigos por gravedad (critico primero), sin duplicados.
+
+    Un mismo codigo puede venir en stored y pending a la vez; se muestra una sola
+    vez.
+    """
     items = []
+    seen = set()
     for c in codes:
         c = c.upper().strip()
+        if not c or c in seen:
+            continue
+        seen.add(c)
         sev = severity_of(c)
         items.append({
             "code": c,
@@ -113,7 +121,8 @@ def root_cause_analysis(codes: list[str], voltage: Optional[float] = None) -> Op
     la causa es la alimentacion; los U-codes son secundarios (los modulos se
     reinician/caen del bus con el voltaje bajo).
     """
-    codes = [c.upper().strip() for c in codes]
+    # dedup preservando orden (un codigo puede venir en stored y pending)
+    codes = list(dict.fromkeys(c.upper().strip() for c in codes if c and c.strip()))
     comm = [c for c in codes if _is_comm(c)]
     volt = [c for c in codes if _is_voltage(c)]
     low_v = voltage is not None and voltage < 11.5

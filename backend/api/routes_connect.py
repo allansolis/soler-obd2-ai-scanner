@@ -125,6 +125,7 @@ class ConnectState(BaseModel):
 
 class ClearRequest(BaseModel):
     confirmation: str = ""
+    force: bool = False   # permite borrar si el voltaje NO se pudo leer (no si esta bajo)
 
 
 # ---------------------------------------------------------------------------
@@ -373,16 +374,41 @@ async def clear_codes(req: ClearRequest) -> dict:
     """
     Borra los codigos. Exige la frase exacta; sin ella no borra. (El borrado
     no arregla la causa: solo apaga el testigo si la falla ya no esta.)
+
+    Da la razon EXACTA si no borra: distingue "falta confirmacion" de "voltaje
+    bajo" de "no se pudo leer el voltaje" (adaptador clon). Con `force=true` se
+    puede borrar cuando el voltaje NO se pudo leer, pero NUNCA cuando esta
+    realmente bajo (eso es peligroso y se bloquea siempre).
     """
     mgr = _require_connected()
+
+    if req.confirmation != CLEAR_CONFIRMATION:
+        return {"cleared": False, "reason": "sin_confirmacion",
+                "needed_confirmation": CLEAR_CONFIRMATION,
+                "note": "no se borro: falta la frase exacta de confirmacion"}
+
+    # leer voltaje para dar un motivo claro
+    try:
+        voltage = await mgr._read_voltage()
+    except Exception:
+        voltage = None
+    if voltage is not None and voltage < 11.5:
+        return {"cleared": False, "reason": "voltaje_bajo", "voltage": voltage,
+                "note": f"no se borro: voltaje {voltage:.1f} V (bajo). Resolve la "
+                        f"bateria/alternador antes de escribir a los modulos."}
+    if voltage is None and not req.force:
+        return {"cleared": False, "reason": "voltaje_no_legible",
+                "note": "no se pudo leer el voltaje con este adaptador. Por "
+                        "seguridad no se borro. Si estas seguro de que la bateria "
+                        "esta bien, reintenta con force=true."}
+
     dtc_reader = DTCReader(mgr)
     ok = await dtc_reader.clear_dtcs(
-        confirmation=req.confirmation if req.confirmation == CLEAR_CONFIRMATION else "")
+        confirmation=req.confirmation, allow_unknown_voltage=req.force)
     return {
-        "cleared": ok,
-        "needed_confirmation": CLEAR_CONFIRMATION,
-        "note": ("codigos borrados" if ok else
-                 "no se borro: falta la confirmacion exacta o el voltaje esta bajo"),
+        "cleared": ok, "voltage": voltage,
+        "note": "codigos borrados" if ok else
+                "no se borro (el adaptador no confirmo el comando de borrado)",
     }
 
 
