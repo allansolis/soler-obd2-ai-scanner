@@ -332,7 +332,40 @@ async def full_scan() -> dict:
     sensors = SensorReader(mgr)
     snap = await sensors.read_group(SensorPriority.CRITICAL)
     report["sensors"] = SensorReader.snapshot_to_dict(snap)
+
+    # inteligencia de diagnostico: priorizar + causa raiz (ej. voltaje->U-codes)
+    all_codes = [r.code for r in
+                 (list(scan.stored) + list(scan.pending) + list(scan.permanent))]
+    try:
+        from backend.obd.diagnostics_ai import summarize
+        report["intelligence"] = summarize(all_codes, report.get("voltage"))
+    except Exception as exc:
+        report["intelligence"] = {"error": str(exc)}
+
+    # historial: registrar el escaneo para ver la evolucion (p.ej. el voltaje)
+    try:
+        from backend.obd.scan_history import ScanHistory
+        ScanHistory().record(
+            vin=report.get("vin"), voltage=report.get("voltage"),
+            dtc_codes=all_codes,
+            sensor_count=len(getattr(snap, "readings", []) or []),
+            note=_session.mode or "")
+    except Exception:
+        pass
     return report
+
+
+@router.get("/history")
+async def history() -> dict:
+    """Historial de escaneos y tendencia de voltaje (ver si empeora)."""
+    from backend.obd.scan_history import ScanHistory
+    h = ScanHistory()
+    return {
+        "scans": [{"fecha": r.iso, "voltaje": r.voltage, "vin": r.vin,
+                   "dtcs": r.dtc_count} for r in h.all()],
+        "voltage_trend": h.voltage_trend(),
+        "voltage_worsening": h.voltage_worsening(),
+    }
 
 
 @router.post("/clear")

@@ -27,11 +27,22 @@ interface Dtc {
   description_en?: string
   severity?: string
 }
+interface RootCause {
+  primary: string
+  secondary_codes: string[]
+  confidence: string
+  advice: string
+}
+interface Intelligence {
+  root_cause: RootCause | null
+  ranked_dtcs?: { code: string; severity: string; description_es?: string | null }[]
+}
 interface FullScan {
   voltage: number | null
   vin: string | null
   dtcs: { stored?: Dtc[]; pending?: Dtc[]; permanent?: Dtc[] }
   sensors: { readings?: { name: string; value: unknown; unit?: string }[] }
+  intelligence?: Intelligence
 }
 
 type Phase = 'idle' | 'scanning' | 'found' | 'pairing' | 'connected' | 'diagnosing' | 'done'
@@ -326,6 +337,21 @@ export default function Connect() {
                 Voltaje bajo ({state.voltage.toFixed(1)} V). En el W204 los módulos se reinician con
                 el voltaje caído: revisa batería/alternador antes de confiar en los códigos.
               </span>
+            </div>
+          )}
+
+          {scan.intelligence?.root_cause && (
+            <div className="text-sm bg-obd-accent/10 border border-obd-accent/30 rounded-lg p-4">
+              <div className="flex items-center gap-2 text-obd-accent font-semibold mb-1">
+                <Zap className="w-4 h-4" /> Causa raíz (IA) · confianza {scan.intelligence.root_cause.confidence}
+              </div>
+              <div className="text-slate-200">{scan.intelligence.root_cause.primary}</div>
+              {scan.intelligence.root_cause.secondary_codes.length > 0 && (
+                <div className="text-xs text-slate-400 mt-1">
+                  Probables efectos secundarios: {scan.intelligence.root_cause.secondary_codes.join(', ')}
+                </div>
+              )}
+              <div className="text-xs text-slate-300 mt-2">{scan.intelligence.root_cause.advice}</div>
             </div>
           )}
 

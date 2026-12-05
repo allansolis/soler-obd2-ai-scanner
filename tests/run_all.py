@@ -34,6 +34,9 @@ TESTS = [
     ("Gestor Bluetooth (simulacion)", "test_bluetooth.py"),
     ("API conexion end-to-end", "test_api_connect.py"),
     ("Conexion WiFi (socket TCP)", "test_wifi.py"),
+    ("Simulacion multi-auto (ciclo)", "test_multicar.py"),
+    ("Inteligencia de diagnostico", "test_diagnostics_ai.py"),
+    ("Historial de escaneos", "test_scan_history.py"),
 ]
 
 
