@@ -107,6 +107,12 @@ class OpenPortRequest(BaseModel):
     mode: str = "real"           # "real" | "simulacion"
 
 
+class WifiConnectRequest(BaseModel):
+    """Conectar a un adaptador ELM327 WiFi (crea su propia red; se habla por TCP)."""
+    host: str = "192.168.0.10"   # IP tipica del ELM327 WiFi
+    port: int = 35000            # puerto TCP tipico
+
+
 class ConnectState(BaseModel):
     connected: bool
     mode: Optional[str] = None
@@ -266,6 +272,38 @@ async def open_port(req: OpenPortRequest) -> ConnectState:
     _session.mode = req.mode
     logger.info("Conexion por puerto: %s (modo %s)", port, req.mode)
     return await _current_state(note=f"abierto {port}")
+
+
+@router.post("/wifi", response_model=ConnectState)
+async def open_wifi(req: WifiConnectRequest) -> ConnectState:
+    """
+    Conecta a un adaptador ELM327 WiFi. El adaptador crea su propia red; la
+    PC se une a esa red y aqui se abre la conexion por TCP (socket://host:port,
+    que python-OBD soporta nativo via pyserial). No necesita emparejar nada.
+    """
+    if _session.connected:
+        raise HTTPException(status_code=409,
+                            detail="ya hay una conexion activa; /disconnect primero")
+
+    url = f"socket://{req.host}:{req.port}"
+    mgr = OBDConnectionManager()
+    try:
+        await mgr.connect(url)
+    except Exception as exc:
+        raise HTTPException(status_code=502,
+                            detail=f"no se pudo abrir OBD en {url}: {exc}. "
+                                   f"La PC debe estar unida a la red WiFi del adaptador.")
+    if not mgr.is_connected:
+        raise HTTPException(status_code=502,
+                            detail=f"{url} sin respuesta OBD. Revisa: PC unida a la red del "
+                                   f"adaptador, IP/puerto correctos, carro en contacto.")
+
+    _session.bt = None
+    _session.mgr = mgr
+    _session.port = url
+    _session.mode = "real"
+    logger.info("Conexion WiFi: %s", url)
+    return await _current_state(note=f"WiFi {req.host}:{req.port}")
 
 
 @router.post("/scan")

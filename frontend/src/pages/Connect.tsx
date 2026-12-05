@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bluetooth, Loader2, Plug, Search, Zap, AlertTriangle, CheckCircle2, XCircle } from 'lucide-react'
+import { Bluetooth, Loader2, Plug, Search, Zap, AlertTriangle, CheckCircle2, XCircle, Wifi } from 'lucide-react'
 import { apiFetch } from '../hooks/useApi'
 
 // --- tipos que devuelve el backend (routes_connect.py) ---------------------
@@ -50,7 +50,9 @@ export default function Connect() {
   const [state, setState] = useState<ConnectState | null>(null)
   const [scan, setScan] = useState<FullScan | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [port, setPort] = useState('/dev/rfcomm0')
+  const [port, setPort] = useState('COM5')
+  const [wifiHost, setWifiHost] = useState('192.168.0.10')
+  const [wifiPort, setWifiPort] = useState('35000')
   const busy = ['scanning', 'pairing', 'diagnosing'].includes(phase)
 
   async function doScan() {
@@ -76,6 +78,20 @@ export default function Connect() {
       setPhase('connected')
     } catch (e) {
       setError(msg(e)); setPhase('found')
+    }
+  }
+
+  async function doWifi() {
+    setError(null); setPhase('pairing')
+    try {
+      const st = await apiFetch<ConnectState>('/api/connect/wifi', {
+        method: 'POST',
+        body: JSON.stringify({ host: wifiHost, port: Number(wifiPort) }),
+      })
+      setState(st)
+      setPhase('connected')
+    } catch (e) {
+      setError(msg(e)); setPhase('idle')
     }
   }
 
@@ -169,19 +185,19 @@ export default function Connect() {
         </button>
       )}
 
-      {/* Alternativa: conectar por puerto (Windows/Mac o ya emparejado) */}
+      {/* USB o puerto COM (Windows/Mac o ya emparejado) */}
       {(phase === 'idle' || phase === 'scanning' || phase === 'found') && (
-        <div className="mb-5 bg-obd-surface border border-obd-border rounded-xl p-4">
-          <div className="text-xs text-slate-400 mb-2">
-            ¿Windows/Mac, o el adaptador ya emparejado? Conectá por puerto:
-            <span className="text-slate-500"> COM5 (Windows) · /dev/rfcomm0 (Linux BT) · /dev/ttyUSB0 (USB)</span>
+        <div className="mb-4 bg-obd-surface border border-obd-border rounded-xl p-4">
+          <div className="text-xs text-slate-400 mb-2 flex items-center gap-2">
+            <Plug className="w-3.5 h-3.5" /> <b>USB o puerto COM</b> — adaptador USB o Bluetooth ya emparejado:
+            <span className="text-slate-500">COM5 (Windows) · /dev/ttyUSB0 (USB Linux) · /dev/rfcomm0 (BT Linux)</span>
           </div>
           <div className="flex gap-2">
             <input
               type="text"
               value={port}
               onChange={e => setPort(e.target.value)}
-              placeholder="/dev/rfcomm0"
+              placeholder="COM5"
               className="flex-1 bg-obd-bg border border-obd-border rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-obd-accent/50"
             />
             <button
@@ -190,6 +206,39 @@ export default function Connect() {
               className="px-4 py-2 bg-obd-surface border border-obd-accent/40 hover:border-obd-accent text-obd-accent rounded-lg text-sm font-medium disabled:opacity-40 flex items-center gap-2"
             >
               <Plug className="w-4 h-4" /> Conectar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* WiFi (ELM327 WiFi) */}
+      {(phase === 'idle' || phase === 'scanning' || phase === 'found') && (
+        <div className="mb-5 bg-obd-surface border border-obd-border rounded-xl p-4">
+          <div className="text-xs text-slate-400 mb-2 flex items-center gap-2">
+            <Wifi className="w-3.5 h-3.5" /> <b>WiFi</b> — adaptador ELM327 WiFi (uní la PC a la red del adaptador primero):
+            <span className="text-slate-500">típico 192.168.0.10 : 35000</span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={wifiHost}
+              onChange={e => setWifiHost(e.target.value)}
+              placeholder="192.168.0.10"
+              className="flex-1 bg-obd-bg border border-obd-border rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-obd-accent/50"
+            />
+            <input
+              type="text"
+              value={wifiPort}
+              onChange={e => setWifiPort(e.target.value)}
+              placeholder="35000"
+              className="w-24 bg-obd-bg border border-obd-border rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-obd-accent/50"
+            />
+            <button
+              onClick={doWifi}
+              disabled={busy || !wifiHost.trim() || !wifiPort.trim()}
+              className="px-4 py-2 bg-obd-surface border border-obd-accent/40 hover:border-obd-accent text-obd-accent rounded-lg text-sm font-medium disabled:opacity-40 flex items-center gap-2"
+            >
+              <Wifi className="w-4 h-4" /> Conectar
             </button>
           </div>
         </div>

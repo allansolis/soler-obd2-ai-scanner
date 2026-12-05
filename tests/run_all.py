@@ -33,6 +33,7 @@ TESTS = [
     ("Framework de protocolos", "test_protocols.py"),
     ("Gestor Bluetooth (simulacion)", "test_bluetooth.py"),
     ("API conexion end-to-end", "test_api_connect.py"),
+    ("Conexion WiFi (socket TCP)", "test_wifi.py"),
 ]
 
 
