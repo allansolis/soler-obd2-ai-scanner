@@ -1382,7 +1382,8 @@
       "time_hours": 2.0
     },
     "P0455_extended": {
-      "_note": "duplicado alias - ver P0455"
+      "_note": "duplicado alias - ver P0455",
+      "description_es": "Deteccion de fuga grande en sistema EVAP"
     },
     "P0606": {
       "description_es": "Procesador ECM/PCM - falla interna",
@@ -1703,7 +1704,8 @@
       "time_hours": 1.5
     },
     "P0401_alt": {
-      "_note": "ver P0401"
+      "_note": "ver P0401",
+      "description_es": "Flujo EGR insuficiente detectado"
     },
     "P0301": {
       "description_es": "Fallo de encendido cilindro 1 detectado",

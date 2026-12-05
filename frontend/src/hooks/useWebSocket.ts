@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { wsBase } from '../lib/apiBase'
 
 export interface SensorData {
   rpm: number
@@ -49,12 +50,12 @@ const DEFAULT_SENSOR_DATA: SensorData = {
   connected: false,
 }
 
-export function useWebSocket(url: string = 'ws://localhost:8000/api/ws/sensors') {
+export function useWebSocket(url: string = `${wsBase()}/api/ws/sensors`) {
   const [sensorData, setSensorData] = useState<SensorData>(DEFAULT_SENSOR_DATA)
   const [isConnected, setIsConnected] = useState(false)
   const [reconnectCount, setReconnectCount] = useState(0)
   const wsRef = useRef<WebSocket | null>(null)
-  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return

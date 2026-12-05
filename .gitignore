@@ -52,3 +52,10 @@ config/google_credentials.json
 config/google_token.json
 config/google_token*.json
 data/knowledge_extracted/_cache/
+
+# Log del emulador ELM327 en pruebas
+elm.log
+
+# Backups binarios de ECU (grandes; no van al repo)
+backups_ecu/
+*.bin
